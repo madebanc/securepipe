@@ -1,0 +1,212 @@
+name: 🛡️ Security Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    - cron: '0 2 * * *'  # Daily at 2 AM UTC
+  workflow_dispatch:  # Manual trigger
+
+jobs:
+  secret-scanning:
+    name: 🔐 Secret Detection
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+      with:
+        fetch-depth: 0
+    
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+    
+    - name: Run Custom Secret Scanner
+      run: |
+        python3 scripts/scan_secrets.py
+      continue-on-error: true
+    
+    - name: Install Gitleaks
+      run: |
+        wget https://github.com/gitleaks/gitleaks/releases/download/v8.18.0/gitleaks_8.18.0_linux_x64.tar.gz
+        tar -xzf gitleaks_8.18.0_linux_x64.tar.gz
+        chmod +x gitleaks
+    
+    - name: Run Gitleaks
+      run: |
+        ./gitleaks detect --source . --report-format json --report-path reports/gitleaks-report.json || true
+    
+    - name: Upload Secret Scan Results
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: secret-scan-results
+        path: reports/*-report.json
+
+  code-security-scanning:
+    name: 🐛 Code Security Analysis
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+    
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+    
+    - name: Install Security Tools
+      run: |
+        pip install bandit safety semgrep
+    
+    - name: Run Bandit
+      run: |
+        mkdir -p reports
+        bandit -r vulnerable-app/ -f json -o reports/bandit-report.json || true
+        bandit -r vulnerable-app/ -f screen
+      continue-on-error: true
+    
+    - name: Run Semgrep
+      run: |
+        semgrep --config=auto vulnerable-app/ --json --output=reports/semgrep-report.json || true
+        semgrep --config=auto vulnerable-app/
+      continue-on-error: true
+    
+    - name: Upload Code Scan Results
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: code-scan-results
+        path: reports/*.json
+
+  dependency-scanning:
+    name: 📦 Dependency Check
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+    
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+    
+    - name: Install Safety
+      run: pip install safety
+    
+    - name: Check Dependencies
+      run: |
+        mkdir -p reports
+        safety check --file vulnerable-app/requirements.txt --json --output reports/safety-report.json || true
+        safety check --file vulnerable-app/requirements.txt
+      continue-on-error: true
+    
+    - name: Upload Dependency Results
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: dependency-scan-results
+        path: reports/safety-report.json
+
+  container-scanning:
+    name: 🐳 Container Security
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+    
+    - name: Build Docker Image
+      run: |
+        docker build -t vulnerable-app:latest ./vulnerable-app
+    
+    - name: Install Trivy
+      run: |
+        wget https://github.com/aquasecurity/trivy/releases/download/v0.48.0/trivy_0.48.0_Linux-64bit.tar.gz
+        tar -xzf trivy_0.48.0_Linux-64bit.tar.gz
+        chmod +x trivy
+    
+    - name: Scan Docker Image
+      run: |
+        mkdir -p reports
+        ./trivy image --format json --output reports/trivy-report.json vulnerable-app:latest || true
+        ./trivy image vulnerable-app:latest
+      continue-on-error: true
+    
+    - name: Upload Container Results
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: container-scan-results
+        path: reports/trivy-report.json
+
+  generate-report:
+    name: 📊 Generate Report
+    runs-on: ubuntu-latest
+    needs: [secret-scanning, code-security-scanning, dependency-scanning, container-scanning]
+    if: always()
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+    
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+    
+    - name: Download All Artifacts
+      uses: actions/download-artifact@v3
+    
+    - name: Move Reports
+      run: |
+        mkdir -p reports
+        find . -name "*-report.json" -exec cp {} reports/ \;
+    
+    - name: Generate HTML Report
+      run: |
+        python3 scripts/generate_report.py
+    
+    - name: Upload HTML Report
+      uses: actions/upload-artifact@v3
+      with:
+        name: security-report-html
+        path: reports/security-report.html
+    
+    - name: Security Gate Check
+      run: |
+        echo "🔍 Checking for critical vulnerabilities..."
+        if [ -f reports/secrets-report.json ]; then
+          SECRET_COUNT=$(python3 -c "import json; print(json.load(open('reports/secrets-report.json')).get('total_secrets', 0))")
+          echo "Secrets found: $SECRET_COUNT"
+          if [ "$SECRET_COUNT" -gt 0 ]; then
+            echo "❌ CRITICAL: Secrets detected!"
+            exit 1
+          fi
+        fi
+        echo "✅ Security gate passed!"
+      continue-on-error: false
+
+  security-summary:
+    name: 📋 Summary
+    runs-on: ubuntu-latest
+    needs: [generate-report]
+    if: always()
+    
+    steps:
+    - name: Display Summary
+      run: |
+        echo "## 🛡️ Security Scan Complete" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "✅ Secret scanning completed" >> $GITHUB_STEP_SUMMARY
+        echo "✅ Code security analysis completed" >> $GITHUB_STEP_SUMMARY
+        echo "✅ Dependency scanning completed" >> $GITHUB_STEP_SUMMARY
+        echo "✅ Container scanning completed" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "📊 Download artifacts to view detailed reports" >> $GITHUB_STEP_SUMMARY

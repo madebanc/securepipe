@@ -1,0 +1,21 @@
+# Intentionally using VULNERABLE versions for testing
+
+# VULNERABILITY: Outdated Flask with known CVEs
+Flask==2.0.1
+
+# VULNERABILITY: Old Jinja2 with XSS issues
+Jinja2==2.11.3
+
+# VULNERABILITY: Werkzeug with security flaws
+Werkzeug==1.0.1
+
+# VULNERABILITY: requests with SSL verification issues
+requests==2.25.1
+
+# VULNERABILITY: PyYAML with code execution flaw
+PyYAML==5.3.1
+
+# VULNERABILITY: SQLAlchemy with SQL injection risks
+SQLAlchemy==1.3.0
+
+# These will be flagged by our security scanners

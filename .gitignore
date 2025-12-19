@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+ENV/
+
+# Reports (we'll commit sample reports but not all)
+reports/*.html
+reports/*.json
+!reports/sample-report.html
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets (NEVER commit these)
+*.env
+*.key
+*.pem
+secrets/
+
+# Logs
+*.log
