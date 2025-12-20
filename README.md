@@ -37,7 +37,7 @@ SecurePipe is an automated security testing pipeline that integrates multiple se
 
 bash
 # Clone repository
-git clone https://github.com/YOUR-USERNAME/securepipe.git
+git clone https://github.com/madebanc/securepipe.git
 cd securepipe
 
 # Install dependencies
